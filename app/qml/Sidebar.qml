@@ -86,7 +86,6 @@ Item {
     // Whether a dragged pane can move into a tab: (sessionId, windowId) => bool.
     property var acceptsDrop: (sessionId, windowId) => false
 
-    property ReorderArea tabDrag: null
     function sidebarTarget(y, source, rowIndex) {
         let last = null;
         for (let i = 0; i < sessionGroups.count; ++i) {
@@ -96,7 +95,8 @@ Item {
             if (rowIndex >= 0) {
                 if (y < top || y >= g.y + g.height + groups.spacing) continue;
                 // Other sessions accept the whole tab, even when collapsed.
-                return g === source ? g.tabTarget(y, rowIndex) : { transfer: g.sid };
+                return g === source ? g.tabTarget(y, rowIndex)
+                                    : { transfer: g.sid, at: top, height: g.headerHeight };
             }
             if (!last && y < top) return null;
             // Compare headers, not group heights: dragging one title onto
@@ -430,17 +430,6 @@ Item {
                         width: parent.width
                         height: 26
                         HoverHandler { id: headerHover }
-                        Rectangle {
-                            visible: !!sidebar.tabDrag && sidebar.tabDrag.hostKey === group.modelData.host
-                                     && !!sidebar.tabDrag.destination && sidebar.tabDrag.destination.transfer === group.sid
-                            anchors.fill: parent
-                            anchors.leftMargin: 9
-                            anchors.rightMargin: 11
-                            color: Qt.alpha(Style.t.accent, 0.25)
-                            border.width: 1
-                            border.color: Style.t.accent
-                            radius: Style.capsule(height)
-                        }
                         Text {
                             anchors.left: parent.left
                             anchors.leftMargin: 20
@@ -613,7 +602,6 @@ Item {
                                 windowId: row.modelData.window_id
                                 canMove: group.modelData.host_online
                                 locate: y => sidebar.sidebarTarget(y, group, row.index)
-                                onDraggingChanged: sidebar.tabDrag = dragging ? rowMouse : null
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                                 onClicked: mouse => {
                                     if (moved) return;

@@ -38,6 +38,10 @@ MouseArea {
     onPressed: mouse => {
         moved = false;
         start = mapToItem(viewport, mouse.x, mouse.y);
+        // Start the first transition at the grabbed row, even after a
+        // previous drag ended at the other end of a long list.
+        const origin = mapToItem(viewport.contentItem, 0, 0);
+        hint.bounds = Qt.rect(origin.x, origin.y, width, height);
     }
     onPositionChanged: mouse => {
         if (!(mouse.buttons & Qt.LeftButton) || !canMove) return;
@@ -87,16 +91,38 @@ MouseArea {
             }
         }
     }
+    // One outline travels between slots and opens around a transfer
+    // destination. Keep its last position while it fades over a no-op slot.
+    onDestinationChanged: {
+        if (!destination) return;
+        const edge = destination.at;
+        if (horizontal) {
+            const x = Math.max(0, Math.min(viewport.contentWidth - 2, edge - 1));
+            hint.bounds = Qt.rect(x, 4, 2, viewport.height - 8);
+        } else {
+            const y = destination.transfer ? edge : Math.max(0, Math.min(viewport.contentHeight - 2, edge - 1));
+            hint.bounds = Qt.rect(9, y, viewport.width - 20, destination.height || 2);
+        }
+    }
     Rectangle {
+        id: hint
         parent: area.viewport.contentItem
-        visible: area.destination !== null && !area.destination.transfer
-        readonly property real edge: visible ? area.destination.at : 0
+        property rect bounds
+        Behavior on bounds {
+            enabled: area.dragging
+            PropertyAnimation { duration: Style.ms(90); easing.type: Easing.OutCubic }
+        }
+        x: bounds.x
+        y: bounds.y
+        width: bounds.width
+        height: bounds.height
+        visible: opacity > 0
+        opacity: area.destination ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Style.ms(90); easing.type: Easing.OutCubic } }
         z: 10
-        color: Style.t.accent
-        radius: 1
-        x: area.horizontal ? Math.max(0, Math.min(area.viewport.contentWidth - 2, edge - 1)) : 9
-        y: area.horizontal ? 4 : Math.max(0, edge - 1)
-        width: area.horizontal ? 2 : area.viewport.width - 20
-        height: area.horizontal ? area.viewport.height - 8 : 2
+        color: Qt.alpha(Style.t.accent, 0.18)
+        border.width: Math.min(2, width / 2, height / 2)
+        border.color: Qt.alpha(Style.t.accent, 0.8)
+        radius: Style.capsule(Math.min(width, height))
     }
 }
