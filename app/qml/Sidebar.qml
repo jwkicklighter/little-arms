@@ -387,13 +387,20 @@ Item {
             visible: !sidebar.showingActivity
             width: list.width
             spacing: 6
+            move: Transition {
+                NumberAnimation { property: "y"; duration: Style.ms(140); easing.type: Easing.OutCubic }
+            }
 
             Repeater {
                 id: sessionGroups
-                model: sidebar.sessions
+                model: ReorderModel { id: sessionOrder; items: sidebar.sessions }
                 delegate: Column {
                     id: group
-                    required property var modelData
+                    required property string itemKey
+                    readonly property var modelData: sessionOrder.byKey[itemKey]
+                    move: Transition {
+                        NumberAnimation { property: "y"; duration: Style.ms(140); easing.type: Easing.OutCubic }
+                    }
                     required property int index
                     readonly property string sid: modelData.session_id
                     readonly property real headerY: header.y
@@ -412,7 +419,7 @@ Item {
                         return last === rowIndex ? null : { at: group.y + group.height };
                     }
                     readonly property bool collapsed: sidebar.isCollapsed(sid)
-                    readonly property bool firstOfHost: index === 0 || sidebar.sessions[index - 1].host !== modelData.host
+                    readonly property bool firstOfHost: index <= 0 || sidebar.sessions[index - 1]?.host !== modelData.host
                     visible: sidebar.hostShown(modelData.host)
                     width: groups.width
                     spacing: 2
@@ -497,12 +504,13 @@ Item {
 
                     Repeater {
                         id: rows
-                        model: group.collapsed ? [] : (group.modelData.windows || [])
+                        model: ReorderModel { id: tabOrder; items: group.collapsed ? [] : (group.modelData.windows || []) }
                         delegate: Rectangle {
                             id: row
                             required property int index
                             opacity: rowMouse.dragging || sessionMouse.dragging ? 0.5 : 1
-                            required property var modelData
+                            required property string itemKey
+                            readonly property var modelData: tabOrder.byKey[itemKey]
                             readonly property var info: sidebar.blocks[modelData.focused_block_id] || ({})
                             readonly property string title: Actions.tabTitle(modelData, sidebar.blocks)
                             readonly property bool selected: group.modelData.host === Workspace.hostKey && group.sid === sidebar.currentSessionId

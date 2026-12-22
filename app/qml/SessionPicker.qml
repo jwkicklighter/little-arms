@@ -299,12 +299,16 @@ C.Popup {
         Column {
             id: rows
             width: parent.width
+            move: Transition {
+                NumberAnimation { property: "y"; duration: Style.ms(140); easing.type: Easing.OutCubic }
+            }
         Repeater {
-            model: picker.shown
+            model: ReorderModel { id: sessionOrder; items: picker.shown }
             delegate: Rectangle {
                 id: srow
                 opacity: sessionMouse.dragging ? 0.5 : 1
-                required property var modelData
+                required property string itemKey
+                readonly property var modelData: sessionOrder.byKey[itemKey]
                 required property int index
                 width: rows.width
                 height: 26

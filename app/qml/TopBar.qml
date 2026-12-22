@@ -182,12 +182,16 @@ Item {
             onContentWidthChanged: Qt.callLater(strip.revealActive)
             Row {
                 height: parent.height
+                move: Transition {
+                    NumberAnimation { property: "x"; duration: Style.ms(140); easing.type: Easing.OutCubic }
+                }
                 Repeater {
-                    model: strip.windows
+                    model: ReorderModel { id: tabOrder; items: strip.windows }
                     delegate: Item {
                         id: tab
                         opacity: tabMouse.dragging ? 0.5 : 1
-                        required property var modelData
+                        required property string itemKey
+                        readonly property var modelData: tabOrder.byKey[itemKey]
                         required property int index
                         readonly property var info: bar.blocks[modelData.focused_block_id] || ({})
                         readonly property bool active: modelData.window_id === bar.view.active_window_id
