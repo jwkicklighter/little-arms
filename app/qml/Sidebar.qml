@@ -86,18 +86,28 @@ Item {
     // Whether a dragged pane can move into a tab: (sessionId, windowId) => bool.
     property var acceptsDrop: (sessionId, windowId) => false
 
-    // Tab drags target whole session groups, including collapsed and empty ones.
-    property string transferTarget: ""
-    function sessionAt(point, source) {
-        const p = list.mapFromItem(sidebar, point.x, point.y);
-        if (p.x < 0 || p.y < 0 || p.x >= list.width || p.y >= list.height) return "";
+    property ReorderArea tabDrag: null
+    function sidebarTarget(y, source, rowIndex) {
+        let last = null;
         for (let i = 0; i < sessionGroups.count; ++i) {
             const g = sessionGroups.itemAt(i);
-            if (!g || !g.visible || g.sid === source.sid || g.modelData.host !== source.modelData.host) continue;
-            const y = g.mapFromItem(list, p.x, p.y).y;
-            if (y >= 0 && y < g.height) return g.sid;
+            if (!g || !g.visible || g.modelData.host !== source.modelData.host) continue;
+            const top = g.y + g.headerY;
+            if (rowIndex >= 0) {
+                if (y < top || y >= g.y + g.height + groups.spacing) continue;
+                // Other sessions accept the whole tab, even when collapsed.
+                return g === source ? g.tabTarget(y, rowIndex) : { transfer: g.sid };
+            }
+            if (!last && y < top) return null;
+            // Compare headers, not group heights: dragging one title onto
+            // the next should work even if that session has many tabs.
+            const middle = top + g.headerHeight / 2;
+            if (y < middle || (y === middle && i < source.index))
+                return g === source || last === source ? null : { at: top, before: g.sid };
+            last = g;
         }
-        return "";
+        if (!last || last === source || y > last.y + last.height + 8) return null;
+        return { at: last.y + last.height };
     }
 
     function isCollapsed(id) { return collapsed.indexOf(id) >= 0; }
@@ -386,6 +396,21 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property string sid: modelData.session_id
+                    readonly property real headerY: header.y
+                    readonly property real headerHeight: header.height
+                    function tabTarget(y, rowIndex) {
+                        let last = -1;
+                        for (let i = 0; i < rows.count; ++i) {
+                            const item = rows.itemAt(i);
+                            if (!item || !item.visible) continue;
+                            const top = group.y + item.y;
+                            const middle = top + item.height / 2;
+                            if (y < middle || (y === middle && i < rowIndex))
+                                return i === rowIndex || last === rowIndex ? null : { at: top, before: item.modelData.window_id };
+                            last = i;
+                        }
+                        return last === rowIndex ? null : { at: group.y + group.height };
+                    }
                     readonly property bool collapsed: sidebar.isCollapsed(sid)
                     readonly property bool firstOfHost: index === 0 || sidebar.sessions[index - 1].host !== modelData.host
                     visible: sidebar.hostShown(modelData.host)
@@ -401,11 +426,13 @@ Item {
                     // Session header: its label, with new-tab and collapse on hover.
                     Item {
                         id: header
+                        opacity: sessionMouse.dragging ? 0.5 : 1
                         width: parent.width
                         height: 26
                         HoverHandler { id: headerHover }
                         Rectangle {
-                            visible: sidebar.transferTarget === group.sid
+                            visible: !!sidebar.tabDrag && sidebar.tabDrag.hostKey === group.modelData.host
+                                     && !!sidebar.tabDrag.destination && sidebar.tabDrag.destination.transfer === group.sid
                             anchors.fill: parent
                             anchors.leftMargin: 9
                             anchors.rightMargin: 11
@@ -428,10 +455,16 @@ Item {
                             font.weight: Font.DemiBold
                             renderType: Text.NativeRendering
                         }
-                        MouseArea {
-                            anchors.fill: parent
+                        ReorderArea {
+                            id: sessionMouse
+                            viewport: list
+                            hostKey: group.modelData.host
+                            sessionId: group.sid
+                            canMove: group.modelData.host_online
+                            locate: y => sidebar.sidebarTarget(y, group, -1)
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: mouse => {
+                                if (moved) return;
                                 if (mouse.button === Qt.RightButton) {
                                     const sid = group.sid, host = group.modelData.host;
                                     const args = JSON.stringify({ session_id: sid });
@@ -474,9 +507,12 @@ Item {
                     }
 
                     Repeater {
+                        id: rows
                         model: group.collapsed ? [] : (group.modelData.windows || [])
                         delegate: Rectangle {
                             id: row
+                            required property int index
+                            opacity: rowMouse.dragging || sessionMouse.dragging ? 0.5 : 1
                             required property var modelData
                             readonly property var info: sidebar.blocks[modelData.focused_block_id] || ({})
                             readonly property string title: Actions.tabTitle(modelData, sidebar.blocks)
@@ -569,34 +605,16 @@ Item {
                                 font.pixelSize: Prefs.sidebarTextSize > 0 ? Prefs.sidebarTextSize : 13
                                 renderType: Text.NativeRendering
                             }
-                            MouseArea {
-                                anchors.fill: parent
+                            ReorderArea {
+                                id: rowMouse
+                                viewport: list
+                                hostKey: group.modelData.host
+                                sessionId: group.sid
+                                windowId: row.modelData.window_id
+                                canMove: group.modelData.host_online
+                                locate: y => sidebar.sidebarTarget(y, group, row.index)
+                                onDraggingChanged: sidebar.tabDrag = dragging ? rowMouse : null
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                                property point start
-                                property bool moved: false
-                                readonly property bool dragging: moved && pressed
-                                preventStealing: dragging
-                                cursorShape: dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
-                                onPressed: mouse => {
-                                    start = mapToItem(sidebar, mouse.x, mouse.y);
-                                    moved = false;
-                                }
-                                onPositionChanged: mouse => {
-                                    if (!(mouse.buttons & Qt.LeftButton) || !group.modelData.host_online) return;
-                                    const p = mapToItem(sidebar, mouse.x, mouse.y);
-                                    if (Math.hypot(p.x - start.x, p.y - start.y) > 6) moved = true;
-                                    if (dragging) sidebar.transferTarget = sidebar.sessionAt(p, group);
-                                }
-                                onCanceled: if (moved) sidebar.transferTarget = ""
-                                Component.onDestruction: if (moved && sidebar) sidebar.transferTarget = ""
-                                onReleased: mouse => {
-                                    if (!moved) return;
-                                    const target = sidebar.sessionAt(mapToItem(sidebar, mouse.x, mouse.y), group);
-                                    sidebar.transferTarget = "";
-                                    if (target) Nav.run("client.tab.move_to_session", {
-                                        session_id: group.sid, window_id: row.modelData.window_id, to_session_id: target
-                                    });
-                                }
                                 onClicked: mouse => {
                                     if (moved) return;
                                     if (mouse.button === Qt.RightButton)

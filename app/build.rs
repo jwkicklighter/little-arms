@@ -4,6 +4,7 @@ const QML: &[&str] = &[
     "qml/Main.qml",
     "qml/Sidebar.qml",
     "qml/TopBar.qml",
+    "qml/ReorderArea.qml",
     "qml/SessionPicker.qml",
     "qml/PaneArea.qml",
     "qml/PaneCard.qml",
